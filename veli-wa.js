@@ -45,17 +45,18 @@ function waRender(tpl, vals) {
 const waDate = d => /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).slice(8, 10) + '.' + String(d).slice(5, 7) + '.' + String(d).slice(0, 4) : String(d || '');
 const waKime = t => t ? (t.ikisi ? 'Anne/Baba' : t.kime === 'anne' ? 'Anne' : 'Baba') : '';
 /** Veliye giden giriş bağlantısı: okul sabit, sınıf ve numara hazır; veli kodu bağlantıda değil mesaj metninde. */
-function waLink(okulKodu, row) {
+/** Veliye giden giriş bağlantısı: okul sabit, sınıf, numara ve gönderilen sınav hazır; veli kodu mesaj metninde. */
+function waLink(okulKodu, row, examId) {
   const base = location.origin + location.pathname.replace(/index\.html$/, '');
-  return `${base}#/ogrenci/${encodeURIComponent(okulKodu)}?n=${encodeURIComponent(row.ogrNo)}${row.sinif ? '&s=' + encodeURIComponent(row.sinif) : ''}`;
+  return `${base}#/ogrenci/${encodeURIComponent(okulKodu)}?n=${encodeURIComponent(row.ogrNo)}${row.sinif ? '&s=' + encodeURIComponent(row.sinif) : ''}${examId ? '&e=' + encodeURIComponent(examId) : ''}`;
 }
 function waVals(ctx, row, t) {
-  const so = row.sonuc || {}, sira = so.sira || {}, rk = a => (a && a[0] && a[1] > 1) ? `${a[0]} / ${a[1]}` : '', secs = so.sections || [];
+  const so = row.sonuc || {}, sira = so.sira || {}, rk = a => (a && a[0]) ? (a[1] > 1 ? `${a[0]} / ${a[1]}` : String(a[0])) : '', secs = so.sections || [];
   return {
     okul: ctx.okulAdi, okulKodu: ctx.okulKodu, sinif: row.sinif, ad: row.ad, soyad: row.soyad, adsoyad: `${row.ad} ${row.soyad}`.trim(), no: row.ogrNo, kod: row.veliKodu || '',
     sinav: ctx.exam.name, tarih: waDate(ctx.exam.date), puan: nf(so.puan, 2), net: nf(so.net, 2), D: so.D == null ? '' : so.D, Y: so.Y == null ? '' : so.Y, B: so.B == null ? '' : so.B,
     siraSinif: rk(sira.sinif), siraOkul: rk(sira.okul), siraIlce: rk(sira.ilce), siraIl: rk(sira.il),
-    dersler: secs.length > 1 ? secs.map(x => `${x.name}: ${nf(x.net, 2)} net`).join('\n') : '', link: waLink(ctx.okulKodu, row), kime: waKime(t)
+    dersler: secs.length > 1 ? secs.map(x => `${x.name}: ${nf(x.net, 2)} net`).join('\n') : '', link: waLink(ctx.okulKodu, row, ctx.exam && ctx.exam.examId), kime: waKime(t)
   };
 }
 /** Henüz kuyruk hazırlanmamışken önizleme için uydurma öğrenci. */
@@ -79,10 +80,24 @@ function waTab(pane) {
   else if (!schoolSel.value) { const last = Settings.get('waSchool', ''); if (S.schools.some(s => String(s.okulKodu) === String(last))) schoolSel.value = last; }
 
   /* ---------------- sınav ve sınıf listeleri ---------------- */
-  const covers = (ex, sc) => !sc ? false : ex.scopeType === 'genel' ? true : ex.scopeType === 'il' ? sc.il === ex.scopeValue : ex.scopeType === 'ilce' ? `${sc.il}|${sc.ilce}` === ex.scopeValue : String(sc.okulKodu) === String(ex.scopeValue);
+  let extExams = [];
+  api('listExternal', {}, { quiet: true }).then(r => { extExams = (r && r.exams) || []; fillExams(); }).catch(() => { });
+
+  const covers = (ex, sc) => !sc ? false : ex.scopeType === 'genel' ? true : ex.scopeType === 'il' ? sc.il === ex.scopeValue : ex.scopeType === 'ilce' ? `${sc.il}|${sc.ilce}` === ex.scopeValue : ex.scopeType === 'okullar' ? String(ex.scopeValue || '').split(',').map(x => x.trim()).includes(String(sc.okulKodu)) : String(sc.okulKodu) === String(ex.scopeValue);
   function fillExams() {
-    const sc = schoolByCode(schoolSel.value), list = (S.exams || []).filter(e => e.status !== 'draft' && covers(e, sc)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    clear(examSel).append(...(list.length ? list : [null]).map(e => e ? h('option', { value: e.examId }, `${waDate(e.date)} · ${e.name}${e.config && e.config.veli ? '' : ' (veli sorgusu kapalı)'}`) : h('option', { value: '' }, schoolSel.value ? '(bu okul için sonuçlanmış sınav yok)' : '(önce okul seçin)')));
+    const sc = schoolByCode(schoolSel.value);
+    const cur = examSel.value;
+    const inner = (S.exams || []).filter(e => e.status !== 'draft' && covers(e, sc)).map(e => ({
+      examId: e.examId, name: e.name, date: e.date, ext: false,
+      label: `${waDate(e.date)} · ${e.name}${e.config && e.config.veli ? '' : ' (veli sorgusu kapalı)'}`
+    }));
+    const outer = sc ? extExams.filter(e => String(e.okulKodu) === String(sc.okulKodu)).map(e => ({
+      examId: e.examId, name: e.name, date: e.date, ext: true,
+      label: `${waDate(e.date)} · ${e.name} [Dış Sınav${e.kaynak ? ': ' + e.kaynak : ''}]`
+    })) : [];
+    const list = inner.concat(outer).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    clear(examSel).append(...(list.length ? list : [null]).map(e => e ? h('option', { value: e.examId }, e.label) : h('option', { value: '' }, schoolSel.value ? '(bu okul için sonuçlanmış sınav yok)' : '(önce okul seçin)')));
+    if (cur && list.some(e => e.examId === cur)) examSel.value = cur;
   }
   async function fillClasses() {
     const code = schoolSel.value; clear(classSel).append(h('option', { value: '' }, 'Tüm sınıflar'));
