@@ -8,7 +8,12 @@ App.renderPortal = function () {
   let hashCode = ''; try { hashCode = decodeURIComponent((location.hash.match(/^#\/ogrenci\/([^/?#]+)/) || [])[1] || ''); } catch (e) { }
   /* Veliye giden WhatsApp mesajındaki bağlantı: #/ogrenci/<okulKodu>?n=<okul no>&s=<sınıf> → sınıf ve numara hazır gelir, yalnızca veli kodu yazılır.
    * Veli kodu bağlantıya KONMAZ (bağlantılar iletilir/önizlenir); kod mesajın metninde durur. */
-  const pre = (() => { try { const q = new URLSearchParams(location.hash.split('?')[1] || ''), n = (q.get('n') || '').trim(); return { n: /^[0-9A-Za-z]{1,20}$/.test(n) ? n : '', s: (q.get('s') || '').trim().slice(0, 20) }; } catch (e) { return { n: '', s: '' }; } })();
+  const pre = (() => {
+    try {
+      const q = new URLSearchParams(location.hash.split('?')[1] || ''), n = (q.get('n') || '').trim();
+      return { n: /^[0-9A-Za-z]{1,20}$/.test(n) ? n : '', s: (q.get('s') || '').trim().slice(0, 20), e: (q.get('e') || '').trim().slice(0, 30) };
+    } catch (e) { return { n: '', s: '', e: '' }; }
+  })();
   const S = { places: null, schools: [], school: null, classes: [], needCode: !!pre.n, data: null, sel: 0, timer: null, gen: 0 };
   const root = h('div', { class: 'pt' });
   app.append(h('div', { class: 'pt-install' }, Install.card()), root);
@@ -87,7 +92,9 @@ App.renderPortal = function () {
       try {
         const d = await api('portalLookup', { okulKodu: S.school.okulKodu, sinif: sinif.value, ogrNo: no.value.trim(), veliKodu: kod.value.trim(), website: $('#pt-website').value }, { noAuthRedirect: true });
         if (gen !== S.gen) return;
-        S.data = d; S.sel = 0;
+        S.data = d;
+        const hitIdx = pre.e ? (d.exams || []).findIndex(x => String(x.examId) === String(pre.e)) : -1;
+        S.sel = hitIdx >= 0 ? hitIdx : 0;
         if (pre.n || pre.s) { pre.n = pre.s = ''; try { history.replaceState(null, '', location.hash.split('?')[0]); } catch (e) { } }   // numara adres çubuğunda kalmasın
         drawResult(); return;
       } catch (e) {
