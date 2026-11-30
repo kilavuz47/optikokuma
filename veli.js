@@ -15,7 +15,7 @@ App.renderPortal = function () {
 
   const f = (v, d) => (v == null || v === '' || isNaN(v)) ? '—' : nf(v, d == null ? 2 : d);
   const fd = (d) => /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).slice(8, 10) + '.' + String(d).slice(5, 7) + '.' + String(d).slice(0, 4) : String(d || '');
-  const rk = (a) => a && a[0] ? a[0] + ' / ' + a[1] : '—';
+  const rk = (a) => a && a[0] ? (a[1] ? a[0] + ' / ' + a[1] : String(a[0])) : '—';
   const field = (label, input, hint) => h('div', { class: 'field' }, h('label', null, label), input, hint ? h('span', { class: 'small muted' }, hint) : null);
   const back = () => h('a', { href: '#', id: 'pt-back', class: 'noprint', onclick: e => { e.preventDefault(); stopTimer(); App.backToApp(); } }, App.state.user ? '← Uygulamaya dön' : '← Giriş sayfası');
   const stopTimer = () => { if (S.timer) { clearTimeout(S.timer); S.timer = null; } };
@@ -152,6 +152,56 @@ App.renderPortal = function () {
   /* ============================== SONUÇ EKRANI ============================== */
   function stat(label, value, kind) { return h('div', { class: 'pt-stat ' + (kind || '') }, h('div', { class: 'v' }, String(value)), h('div', { class: 'l' }, label)); }
 
+  function gelisimCard(g) {
+    if (!g || !g.sinavSayisi) return null;
+    const diffTxt = (v) => v == null ? '—' : (v > 0 ? '+' + f(v) : f(v));
+    const diffKind = (v) => v == null ? '' : (v > 0.4 ? 'ok' : v < -0.4 ? 'bad' : '');
+    const wrap = h('div', { class: 'card', id: 'pt-gelisim' },
+      h('h3', { style: { marginTop: 0 } }, 'Genel Gelişim ve Ders Analizi'),
+      h('div', { class: 'pt-stats' },
+        stat('Toplam Sınav', g.sinavSayisi, 'brand'),
+        stat('Ort. Net', f(g.ortNet)),
+        g.ortPuan != null ? stat('Ort. Puan', f(g.ortPuan)) : null,
+        g.netFark != null ? stat('Net Değişimi', diffTxt(g.netFark), diffKind(g.netFark)) : null,
+        g.puanFark != null ? stat('Puan Değişimi', diffTxt(g.puanFark), diffKind(g.puanFark)) : null
+      )
+    );
+
+    if (g.dusenDersler && g.dusenDersler.length) {
+      wrap.append(h('div', { class: 'alert bad', style: { marginTop: '.6rem' } },
+        h('b', null, 'Dikkat (Düşüş Gösteren Dersler): '),
+        g.dusenDersler.map(x => `${x.name} (${diffTxt(x.fark)} net)`).join(' · ')
+      ));
+    }
+    if (g.yukselenDersler && g.yukselenDersler.length) {
+      wrap.append(h('div', { class: 'alert ok', style: { marginTop: '.4rem' } },
+        h('b', null, 'Gelişim (Yükselen Dersler): '),
+        g.yukselenDersler.map(x => `${x.name} (${diffTxt(x.fark)} net)`).join(' · ')
+      ));
+    }
+
+    if (g.dersTrend && g.dersTrend.length) {
+      wrap.append(h('div', { class: 'tablewrap', style: { marginTop: '.6rem' } },
+        h('table', { class: 'tbl' },
+          h('thead', null, h('tr', null,
+            h('th', null, 'Ders'), h('th', { class: 'right' }, 'Sınav'),
+            h('th', { class: 'right' }, 'İlk Net'), h('th', { class: 'right' }, 'Son Net'),
+            h('th', { class: 'right' }, 'Ort. Net'), h('th', { class: 'right' }, 'Değişim')
+          )),
+          h('tbody', null, g.dersTrend.map(x => h('tr', null,
+            h('td', null, x.name),
+            h('td', { class: 'right' }, x.n),
+            h('td', { class: 'right' }, f(x.ilk)),
+            h('td', { class: 'right' }, h('b', null, f(x.son))),
+            h('td', { class: 'right muted' }, f(x.ort)),
+            h('td', { class: 'right' }, h('span', { class: 'pill ' + (x.durum === 'yükseliş' ? 'ok' : x.durum === 'düşüş' ? 'bad' : '') }, x.n > 1 ? diffTxt(x.fark) : 'Tek sınav'))
+          )))
+        )
+      ));
+    }
+    return wrap;
+  }
+
   function drawResult() {
     clear(root); window.scrollTo(0, 0);
     stopTimer(); S.timer = setTimeout(() => { if (document.body.contains(root) && S.data) drawForm('Güvenliğiniz için oturum süresi doldu; sonuçlar ekrandan kaldırıldı. Yeniden sorgulayabilirsiniz.'); }, 10 * 60 * 1000);
@@ -165,14 +215,19 @@ App.renderPortal = function () {
       root.append(h('div', { class: 'alert info', id: 'pt-empty' }, 'Bu öğrenci için sorgulamaya açılmış bir deneme sonucu bulunamadı. Öğretmeniniz sonuçları yayımladığında burada görünecek.'));
       return;
     }
+
+    // Genel gelişim, yükselen/düşen dersler ve ders bazlı trend
+    if (d.gelisim) root.append(gelisimCard(d.gelisim));
+
     const detail = h('div', { id: 'pt-detail' });
     if (exams.length > 1) {
       const rows = h('tbody');
       const paint = () => { clear(rows).append(...exams.map((ex, i) => h('tr', { class: 'pt-row' + (i === S.sel ? ' sel' : ''), 'data-i': i, tabindex: 0, role: 'button', onclick: () => pick(i), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(i); } } },
-        h('td', null, ex.name), h('td', { class: 'nowrap' }, fd(ex.date)), h('td', { class: 'right' }, f(ex.net)), h('td', { class: 'right' }, f(ex.puan)), h('td', { class: 'right nowrap' }, rk(ex.sira.sinif))))); };
+        h('td', null, ex.name, ex.external ? h('span', { class: 'pill', style: { marginLeft: '.4rem', fontSize: '.72rem' } }, ex.kaynak || 'Dış Sınav') : null),
+        h('td', { class: 'nowrap' }, fd(ex.date)), h('td', { class: 'right' }, f(ex.net)), h('td', { class: 'right' }, f(ex.puan)), h('td', { class: 'right nowrap' }, rk(ex.sira.sinif))))); };
       const pick = (i) => { S.sel = i; paint(); drawDetail(); };
       paint();
-      root.append(h('div', { class: 'card noprint' }, h('h3', { style: { marginTop: 0 } }, 'Denemelerim'), h('div', { class: 'tablewrap' }, h('table', { class: 'tbl pt-trend', id: 'pt-trend' }, h('thead', null, h('tr', null, h('th', null, 'Deneme'), h('th', null, 'Tarih'), h('th', { class: 'right' }, 'Net'), h('th', { class: 'right' }, 'Puan'), h('th', { class: 'right' }, 'Sıra'))), rows)), h('p', { class: 'small muted', style: { marginBottom: 0 } }, 'Sıra = sınıfınızdaki sıranız. Ayrıntıyı görmek için bir denemeye dokunun.')));
+      root.append(h('div', { class: 'card noprint' }, h('h3', { style: { marginTop: 0 } }, 'Tüm Denemelerim (Kurum + Dış Sınavlar)'), h('div', { class: 'tablewrap' }, h('table', { class: 'tbl pt-trend', id: 'pt-trend' }, h('thead', null, h('tr', null, h('th', null, 'Deneme'), h('th', null, 'Tarih'), h('th', { class: 'right' }, 'Net'), h('th', { class: 'right' }, 'Puan'), h('th', { class: 'right' }, 'Sıra'))), rows)), h('p', { class: 'small muted', style: { marginBottom: 0 } }, 'Sıra = sınıfınızdaki sıranız. Ayrıntılı karne ve ders analizini görmek için bir denemeye dokunun.')));
     }
     root.append(detail);
     function drawDetail() { clear(detail).append(examView(exams[S.sel])); }
@@ -182,27 +237,37 @@ App.renderPortal = function () {
   function examView(ex) {
     const total = ex.sections.reduce((a, s) => a + s.count, 0) || 1, hasPuan = ex.puan != null && !isNaN(ex.puan);
     const wrap = h('div', { class: 'pt-exam', id: 'pt-exam' });
-    wrap.append(h('div', { class: 'card' }, h('h2', { style: { margin: 0 }, id: 'pt-exname' }, ex.name), h('div', { class: 'muted small' }, fd(ex.date) + (ex.booklet ? ' · Kitapçık ' + ex.booklet : '')),
-      h('div', { class: 'pt-stats' }, stat('Doğru', ex.D, 'ok'), stat('Yanlış', ex.Y, 'bad'), stat('Boş', ex.B), stat('Net', f(ex.net), 'brand'), hasPuan ? stat('Puan', f(ex.puan), 'brand') : null)));
+    const subMeta = [fd(ex.date), ex.booklet ? 'Kitapçık ' + ex.booklet : '', ex.external ? (ex.kaynak || 'Dış Sınav') : ''].filter(Boolean).join(' · ');
+    wrap.append(h('div', { class: 'card' }, h('h2', { style: { margin: 0 }, id: 'pt-exname' }, ex.name), h('div', { class: 'muted small' }, subMeta),
+      h('div', { class: 'pt-stats' }, stat('Doğru', ex.D, 'ok'), stat('Yanlış', ex.Y, 'bad'), stat('Boş', ex.B), stat('Net', f(ex.net), 'brand'), hasPuan ? stat(ex.puanAdi || 'Puan', f(ex.puan), 'brand') : null)));
 
     /* sıralama */
     const S5 = [['Sınıf', ex.sira.sinif], ['Okul', ex.sira.okul], ['İlçe', ex.sira.ilce], ['İl', ex.sira.il], ['Sınav geneli', ex.sira.genel]];
-    wrap.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, 'Sıralamanız'), h('div', { class: 'pt-ranks' }, S5.map(([l, a]) => h('div', { class: 'pt-rank' }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, a && a[0] ? h('span', null, h('b', null, a[0]), ' / ' + a[1]) : '—')))),
+    wrap.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, 'Sıralamanız'), h('div', { class: 'pt-ranks' }, S5.map(([l, a]) => h('div', { class: 'pt-rank' }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, a && a[0] ? h('span', null, h('b', null, a[0]), a[1] ? ' / ' + a[1] : '') : '—')))),
       h('p', { class: 'small muted', style: { marginBottom: 0 } }, 'Sıra, sınava katılan öğrenciler arasındaki yerinizi gösterir (örn. 3 / 28 = 28 öğrenci içinde 3.).')));
 
     /* karşılaştırma */
     const o = ex.ort, bar = (v, kind) => h('div', { class: 'pt-bar' }, h('i', { class: kind || '', style: { width: Math.max(0, Math.min(100, (v || 0) / total * 100)) + '%' } }));
     const cmp = [['Siz', ex.net, hasPuan ? ex.puan : null, 'me'], ['Sınıf ortalaması' + (o.sinifN ? ' (' + o.sinifN + ' öğrenci)' : ''), o.sinifNet, o.sinifPuan, ''], ['Okul ortalaması', o.okulNet, o.okulPuan, ''], ['Sınav geneli ortalama', o.genelNet, o.genelPuan, '']];
     wrap.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, 'Ortalamalarla karşılaştırma'),
-      h('div', { class: 'tablewrap' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, ''), h('th', { class: 'right' }, 'Net'), hasPuan ? h('th', { class: 'right' }, 'Puan') : null)),
+      h('div', { class: 'tablewrap' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, h('th', null, ''), h('th', null, ''), h('th', { class: 'right' }, 'Net'), hasPuan ? h('th', { class: 'right' }, ex.puanAdi || 'Puan') : null)),
         h('tbody', null, cmp.map(([l, n, p, k]) => h('tr', { class: k === 'me' ? 'pt-me' : '' }, h('td', null, l), h('td', { class: 'pt-barcell' }, n == null ? '' : bar(n, k)), h('td', { class: 'right' }, f(n)), hasPuan ? h('td', { class: 'right' }, f(p)) : null))))),
-      o.sinifNet == null ? h('p', { class: 'small muted', style: { marginBottom: 0 } }, 'Sınıfta sınava giren öğrenci sayısı 3\'ten az olduğu için sınıf ortalaması gösterilmez.') : null));
+      !ex.external && o.sinifNet == null ? h('p', { class: 'small muted', style: { marginBottom: 0 } }, 'Sınıfta sınava giren öğrenci sayısı 3\'ten az olduğu için sınıf ortalaması gösterilmez.') : null));
 
     /* ders ders */
     wrap.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, 'Ders ders sonuçlar'), h('div', { class: 'tablewrap' }, h('table', { class: 'tbl', id: 'pt-sections' },
       h('thead', null, h('tr', null, h('th', null, 'Ders'), h('th', { class: 'right c-soru' }, 'Soru'), h('th', { class: 'right' }, 'D'), h('th', { class: 'right' }, 'Y'), h('th', { class: 'right' }, 'B'), h('th', { class: 'right' }, 'Net'), h('th', { class: 'right' }, 'Okul ort.'), h('th', { class: 'right' }, 'Genel ort.'))),
-      h('tbody', null, ex.sections.map(s => h('tr', null, h('td', null, s.name), h('td', { class: 'right c-soru' }, s.count), h('td', { class: 'right' }, s.D), h('td', { class: 'right' }, s.Y), h('td', { class: 'right' }, s.B), h('td', { class: 'right' }, h('b', null, f(s.net))), h('td', { class: 'right muted' }, f(s.okulOrt)), h('td', { class: 'right muted' }, f(s.genelOrt)))),
+      h('tbody', null, ex.sections.map(s => h('tr', null, h('td', null, s.name), h('td', { class: 'right c-soru' }, s.count || '—'), h('td', { class: 'right' }, s.D), h('td', { class: 'right' }, s.Y), h('td', { class: 'right' }, s.B), h('td', { class: 'right' }, h('b', null, f(s.net))), h('td', { class: 'right muted' }, f(s.okulOrt)), h('td', { class: 'right muted' }, f(s.genelOrt)))),
         h('tr', { class: 'pt-total' }, h('td', null, 'Toplam'), h('td', { class: 'right c-soru' }, total), h('td', { class: 'right' }, ex.D), h('td', { class: 'right' }, ex.Y), h('td', { class: 'right' }, ex.B), h('td', { class: 'right' }, h('b', null, f(ex.net))), h('td'), h('td')))))));
+
+    /* öncelikli çalışma / eylem planı */
+    if (ex.eylemPlani && ex.eylemPlani.length) {
+      wrap.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, 'Öncelikli Çalışma Planı'),
+        h('div', { class: 'tablewrap' }, h('table', { class: 'tbl' },
+          h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'Ders'), h('th', null, 'Konu / Kazanım'), h('th', null, 'Öneri'))),
+          h('tbody', null, ex.eylemPlani.map(ep => h('tr', null, h('td', null, ep.oncelik), h('td', null, h('b', null, ep.ders)), h('td', null, ep.konu), h('td', { class: 'small' }, ep.detay))))
+        ))));
+    }
 
     /* cevaplar */
     if (ex.answers) wrap.append(answerCard(ex));
