@@ -44,6 +44,13 @@ function waRender(tpl, vals) {
 }
 const waDate = d => /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).slice(8, 10) + '.' + String(d).slice(5, 7) + '.' + String(d).slice(0, 4) : String(d || '');
 const waKime = t => t ? (t.ikisi ? 'Anne/Baba' : t.kime === 'anne' ? 'Anne' : 'Baba') : '';
+function waNormTel(n) {
+  let d = String(n || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.length === 10 && d.startsWith('5')) return '90' + d;
+  if (d.length === 11 && d.startsWith('05')) return '90' + d.slice(1);
+  return d;
+}
 /** Veliye giden giriş bağlantısı: okul sabit, sınıf ve numara hazır; veli kodu bağlantıda değil mesaj metninde. */
 /** Veliye giden giriş bağlantısı: okul sabit, sınıf, numara ve gönderilen sınav hazır; veli kodu mesaj metninde. */
 function waLink(okulKodu, row, examId) {
@@ -113,11 +120,7 @@ function waTab(pane) {
   const tplWarn = h('div', { id: 'wa-tpl-warn' }), prevSel = h('select', { id: 'wa-prev' }), prevBox = h('pre', { id: 'wa-preview', style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: '.4rem 0 0', padding: '.7rem .8rem', borderRadius: '10px', background: 'var(--ok-soft, #e7f5ec)', fontFamily: 'inherit', fontSize: '.92rem' } });
   const prevInfo = h('div', { class: 'small muted', id: 'wa-prev-info' });
   const chips = h('div', { class: 'chips' }, WA_PLACEHOLDERS.map(([k, l]) => h('button', { type: 'button', class: 'chip', title: l, 'data-ph': k, onclick: () => { const a = tpl.selectionStart == null ? tpl.value.length : tpl.selectionStart, b = tpl.selectionEnd == null ? a : tpl.selectionEnd; tpl.setRangeText('{' + k + '}', a, b, 'end'); tpl.focus(); tpl.dispatchEvent(new Event('input')); } }, '{' + k + '}')));
-  function entries() {
-    const res = [];
-    st.rows.forEach(row => row.targets.forEach(t => res.push({ row, t, key: t.key, n: t.n, text: waRender(tpl.value, waVals(st.ctx, row, t)) })));
-    return res;
-  }
+  n: t.n
   function drawPreview() {
     clear(tplWarn);
     const unk = waUnknown(tpl.value); if (unk.length) tplWarn.append(h('div', { class: 'alert warn' }, 'Tanınmayan yer tutucu: ' + unk.map(k => '{' + k + '}').join(', ') + ' (olduğu gibi gönderilir).'));
