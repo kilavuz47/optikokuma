@@ -1,10 +1,10 @@
 /* veli-wa.js — Yönetim → "Veli WhatsApp": öğrencinin sınav sonucunu anne ve/veya babasına kişiye özel WhatsApp mesajı olarak hazırlar.
  *
- * Akış: okul + sınav (+ sınıf) seç → "Mesajları hazırla" (sunucu telefonları, veli kodlarını ve sonuç özetini verir)
- *       → şablonu düzenle, önizle → ya satırdan "WhatsApp'ta aç" (elle) ya da "Eklenti için kuyruğu kopyala" (Chrome eklentisi)
- *       → gönderilenleri "Gönderildi" diye işaretle (aynı kişiye ikinci kez gitmesin).
- * Mesaj metni burada, şablondan kurulur; sunucu yalnızca veriyi ve gönderim kaydını tutar.
- * Eklenti kuyruk biçimi (değişmez): [{ id, n, t, ad }]  id = "sınav|okul|no|anne|baba" · n = ülke kodlu numara · t = metin · ad = ekranda görünen ad. */
+- Akış: okul + sınav (+ sınıf) seç → "Mesajları hazırla" (sunucu telefonları, veli kodlarını ve sonuç özetini verir)
+-       → şablonu düzenle, önizle → ya satırdan "WhatsApp'ta aç" (elle) ya da "Eklenti için kuyruğu kopyala" (Chrome eklentisi)
+-       → gönderilenleri "Gönderildi" diye işaretle (aynı kişiye ikinci kez gitmesin).
+- Mesaj metni burada, şablondan kurulur; sunucu yalnızca veriyi ve gönderim kaydını tutar.
+- Eklenti kuyruk biçimi (değişmez): [{ id, n, t, ad }]  id = "sınav|okul|no|anne|baba" · n = ülke kodlu numara · t = metin · ad = ekranda görünen ad. */
 'use strict';
 
 const WA_DEFAULT_TPL = [
@@ -23,6 +23,7 @@ const WA_DEFAULT_TPL = [
   '',
   'İyi günler dileriz.'
 ].join('\n');
+
 const WA_PLACEHOLDERS = [
   ['okul', 'Okul adı'], ['sinif', 'Sınıf'], ['adsoyad', 'Ad Soyad'], ['ad', 'Ad'], ['soyad', 'Soyad'], ['no', 'Okul numarası'], ['kod', 'Veli kodu'],
   ['sinav', 'Sınav adı'], ['tarih', 'Sınav tarihi'], ['puan', 'Puan'], ['net', 'Net'], ['D', 'Doğru'], ['Y', 'Yanlış'], ['B', 'Boş'],
@@ -37,13 +38,21 @@ function waRender(tpl, vals) {
   const out = [];
   String(tpl || '').split('\n').forEach(line => {
     let drop = false;
-    const t = line.replace(/\{(\w+)\}/g, (m, k) => { if (!Object.prototype.hasOwnProperty.call(vals, k)) return m; const v = vals[k]; if (v === '' || v == null) { drop = true; return ''; } return String(v); });
+    const t = line.replace(/\{(\w+)\}/g, (m, k) => {
+      if (!Object.prototype.hasOwnProperty.call(vals, k)) return m;
+      const v = vals[k];
+      if (v === '' || v == null) { drop = true; return ''; }
+      return String(v);
+    });
     if (!drop) out.push(t.replace(/[ \t]+$/g, ''));
   });
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
+
 const waDate = d => /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).slice(8, 10) + '.' + String(d).slice(5, 7) + '.' + String(d).slice(0, 4) : String(d || '');
 const waKime = t => t ? (t.ikisi ? 'Anne/Baba' : t.kime === 'anne' ? 'Anne' : 'Baba') : '';
+
+/** Telefon numarasını WhatsApp biçimine (905xxxxxxxxx) çevirir; baştaki + veya 0 sorununu düzeltir. */
 function waNormTel(n) {
   let d = String(n || '').replace(/\D/g, '');
   if (d.startsWith('00')) d = d.slice(2);
@@ -51,26 +60,30 @@ function waNormTel(n) {
   if (d.length === 11 && d.startsWith('05')) return '90' + d.slice(1);
   return d;
 }
-/** Veliye giden giriş bağlantısı: okul sabit, sınıf ve numara hazır; veli kodu bağlantıda değil mesaj metninde. */
+
 /** Veliye giden giriş bağlantısı: okul sabit, sınıf, numara ve gönderilen sınav hazır; veli kodu mesaj metninde. */
 function waLink(okulKodu, row, examId) {
   const base = location.origin + location.pathname.replace(/index\.html$/, '');
   return `${base}#/ogrenci/${encodeURIComponent(okulKodu)}?n=${encodeURIComponent(row.ogrNo)}${row.sinif ? '&s=' + encodeURIComponent(row.sinif) : ''}${examId ? '&e=' + encodeURIComponent(examId) : ''}`;
 }
+
 function waVals(ctx, row, t) {
   const so = row.sonuc || {}, sira = so.sira || {}, rk = a => (a && a[0]) ? (a[1] > 1 ? `${a[0]} / ${a[1]}` : String(a[0])) : '', secs = so.sections || [];
   return {
     okul: ctx.okulAdi, okulKodu: ctx.okulKodu, sinif: row.sinif, ad: row.ad, soyad: row.soyad, adsoyad: `${row.ad} ${row.soyad}`.trim(), no: row.ogrNo, kod: row.veliKodu || '',
     sinav: ctx.exam.name, tarih: waDate(ctx.exam.date), puan: nf(so.puan, 2), net: nf(so.net, 2), D: so.D == null ? '' : so.D, Y: so.Y == null ? '' : so.Y, B: so.B == null ? '' : so.B,
     siraSinif: rk(sira.sinif), siraOkul: rk(sira.okul), siraIlce: rk(sira.ilce), siraIl: rk(sira.il),
-    dersler: secs.length > 1 ? secs.map(x => `${x.name}: ${nf(x.net, 2)} net`).join('\n') : '', link: waLink(ctx.okulKodu, row, ctx.exam && ctx.exam.examId), kime: waKime(t)
+    dersler: secs.length > 1 ? secs.map(x => `${x.name}: ${nf(x.net, 2)} net`).join('\n') : '',
+    link: waLink(ctx.okulKodu, row, ctx.exam && ctx.exam.examId), kime: waKime(t)
   };
 }
+
 /** Henüz kuyruk hazırlanmamışken önizleme için uydurma öğrenci. */
 const WA_SAMPLE = {
   ctx: { okulAdi: 'Örnek Ortaokulu', okulKodu: '10001', exam: { name: 'Deneme Sınavı 1', date: new Date().toISOString().slice(0, 10) } },
   row: { ogrNo: '125', ad: 'Ayşe', soyad: 'Yılmaz', sinif: '8-A', veliKodu: '482913', sonuc: { puan: 412.5, net: 68.25, D: 72, Y: 7, B: 11, sira: { sinif: [3, 28], okul: [12, 140], ilce: [0, 0], il: [0, 0] }, sections: [{ name: 'Türkçe', net: 17.5 }, { name: 'Matematik', net: 14.25 }, { name: 'Fen Bilimleri', net: 16.5 }, { name: 'İnkılap', net: 9.5 }, { name: 'Din Kültürü', net: 9 }, { name: 'İngilizce', net: 1.5 }] } }
 };
+
 /** Şablondaki tanınmayan {yer tutucu}ları döndürür. */
 const waUnknown = tpl => Array.from(new Set((String(tpl || '').match(/\{(\w+)\}/g) || []).map(x => x.slice(1, -1)).filter(k => !WA_KEYS.includes(k))));
 
@@ -86,11 +99,12 @@ function waTab(pane) {
   if (u.role === 'okul' && S.schools[0]) schoolSel.value = S.schools[0].okulKodu;
   else if (!schoolSel.value) { const last = Settings.get('waSchool', ''); if (S.schools.some(s => String(s.okulKodu) === String(last))) schoolSel.value = last; }
 
-  /* ---------------- sınav ve sınıf listeleri ---------------- */
+  /* ---------------- sınav ve sınıf listeleri (iç + dış sınavlar) ---------------- */
   let extExams = [];
   api('listExternal', {}, { quiet: true }).then(r => { extExams = (r && r.exams) || []; fillExams(); }).catch(() => { });
 
   const covers = (ex, sc) => !sc ? false : ex.scopeType === 'genel' ? true : ex.scopeType === 'il' ? sc.il === ex.scopeValue : ex.scopeType === 'ilce' ? `${sc.il}|${sc.ilce}` === ex.scopeValue : ex.scopeType === 'okullar' ? String(ex.scopeValue || '').split(',').map(x => x.trim()).includes(String(sc.okulKodu)) : String(sc.okulKodu) === String(ex.scopeValue);
+
   function fillExams() {
     const sc = schoolByCode(schoolSel.value);
     const cur = examSel.value;
@@ -106,6 +120,7 @@ function waTab(pane) {
     clear(examSel).append(...(list.length ? list : [null]).map(e => e ? h('option', { value: e.examId }, e.label) : h('option', { value: '' }, schoolSel.value ? '(bu okul için sonuçlanmış sınav yok)' : '(önce okul seçin)')));
     if (cur && list.some(e => e.examId === cur)) examSel.value = cur;
   }
+
   async function fillClasses() {
     const code = schoolSel.value; clear(classSel).append(h('option', { value: '' }, 'Tüm sınıflar'));
     if (!code) return;
@@ -120,7 +135,13 @@ function waTab(pane) {
   const tplWarn = h('div', { id: 'wa-tpl-warn' }), prevSel = h('select', { id: 'wa-prev' }), prevBox = h('pre', { id: 'wa-preview', style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: '.4rem 0 0', padding: '.7rem .8rem', borderRadius: '10px', background: 'var(--ok-soft, #e7f5ec)', fontFamily: 'inherit', fontSize: '.92rem' } });
   const prevInfo = h('div', { class: 'small muted', id: 'wa-prev-info' });
   const chips = h('div', { class: 'chips' }, WA_PLACEHOLDERS.map(([k, l]) => h('button', { type: 'button', class: 'chip', title: l, 'data-ph': k, onclick: () => { const a = tpl.selectionStart == null ? tpl.value.length : tpl.selectionStart, b = tpl.selectionEnd == null ? a : tpl.selectionEnd; tpl.setRangeText('{' + k + '}', a, b, 'end'); tpl.focus(); tpl.dispatchEvent(new Event('input')); } }, '{' + k + '}')));
-  n: t.n
+
+  function entries() {
+    const res = [];
+    st.rows.forEach(row => row.targets.forEach(t => res.push({ row, t, key: t.key, n: waNormTel(t.n), text: waRender(tpl.value, waVals(st.ctx, row, t)) })));
+    return res;
+  }
+
   function drawPreview() {
     clear(tplWarn);
     const unk = waUnknown(tpl.value); if (unk.length) tplWarn.append(h('div', { class: 'alert warn' }, 'Tanınmayan yer tutucu: ' + unk.map(k => '{' + k + '}').join(', ') + ' (olduğu gibi gönderilir).'));
@@ -167,7 +188,6 @@ function waTab(pane) {
         h('button', { class: 'btn sm', id: 'wa-first', onclick: () => { st.sel.clear(); entries().slice(0, 50).forEach(e => st.sel.add(e.key)); drawTable(); } }, 'İlk 50’yi seç'), selInfo), tableBox,
         h('div', { class: 'card', style: { marginTop: '1rem' } }, h('h2', null, 'WhatsApp eklentisiyle gönder'), extBox())) : null,
       h('div', { class: 'card' }, h('h2', null, 'Gönderilenleri işaretle'), markBox()));
-    // önizleme öğrenci listesi
     clear(prevSel).append(...st.rows.slice(0, 300).map((r, i) => h('option', { value: i }, `${r.sinif} · ${r.ogrNo} · ${r.ad} ${r.soyad}`)));
     drawTable(); drawPreview();
   }
