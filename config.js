@@ -3,5 +3,5 @@
 - giriş yapabilir ve herkese açık kayıt bağlantısı (…/#/kayit) doğrudan çalışır.
  */
 window.OPTIK_CONFIG = {
-  apiUrl: 'https://script.google.com/macros/s/AKfycbyCgIO6bcYXtDDFGclPmVeW4Pe3QwIgb5pikGOuRG1fa4NurPJ4JWttQQAsnqSl7iKrlA/exec'
+  apiUrl: 'https://script.google.com/macros/s/AKfycbyZAaeWfo26kWD0k39-ClKdGOex996jILVbDhnmlMqcqoN8WZ_Wx-vABLtarkEaCkofPw/exec'
 };
